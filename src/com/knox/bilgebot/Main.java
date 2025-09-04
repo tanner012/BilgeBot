@@ -14,14 +14,9 @@ public class Main
         try
         {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (ClassNotFoundException e)
+        } catch (ClassNotFoundException | InstantiationException | IllegalAccessException | UnsupportedLookAndFeelException e)
         {
-        } catch (InstantiationException e)
-        {
-        } catch (IllegalAccessException e)
-        {
-        } catch (UnsupportedLookAndFeelException e)
-        {
+            e.printStackTrace();
         }
 
         BilgeBot bilgeBot = new BilgeBot();

@@ -79,62 +79,54 @@ public class BilgeBot
         status.setStatus("Initializing: loading images");
 
         URL puzzleCornerUrl = this.getClass().getClassLoader().getResource("puzzle-corner.png");
-        if(puzzleCornerUrl == null)
-        {
-            status.log("Failed to load puzzle-corner.png from JAR", Status.Severity.ERROR);
-        }
-        else
-        {
-            try
-            {
+        if(puzzleCornerUrl == null) {
+            status.log("Failed to load puzzle-corner.png from classpath. Ensure it exists at rsc/puzzle-corner.png (case-sensitive).", Status.Severity.ERROR);
+            listLocalRscDirectory();
+            operable = false;
+            return;
+        } else {
+            try {
                 puzzleCorner = ImageIO.read(puzzleCornerUrl);
-            } catch (IOException e)
-            {
-                status.log("Failed to load puzzle-corner.png: " + e.getMessage());
+            } catch (IOException e) {
+                status.log("Failed to read puzzle-corner.png: " + e.getMessage(), Status.Severity.ERROR);
                 operable = false;
                 e.printStackTrace();
+                return;
+            }
+            if(puzzleCorner == null) {
+                status.log("puzzle-corner.png decoded to null image", Status.Severity.ERROR);
+                operable = false;
                 return;
             }
         }
 
         URL selectionCornerUrl = this.getClass().getClassLoader().getResource("selection-corner.png");
-        if(selectionCornerUrl == null)
-        {
-            status.log("Failed to load selection-corner.png from JAR", Status.Severity.ERROR);
-        }
-        else
-        {
-            try
-            {
+        if(selectionCornerUrl == null) {
+            status.log("Failed to load selection-corner.png from classpath", Status.Severity.WARNING);
+        } else {
+            try {
                 selectionCorner = ImageIO.read(selectionCornerUrl);
-            } catch (IOException e)
-            {
-                status.log("Failed to load selection-corner.png: " + e.getMessage());
-                operable = false;
-                e.printStackTrace();
-                return;
+            } catch (IOException e) {
+                status.log("Failed to read selection-corner.png: " + e.getMessage(), Status.Severity.WARNING);
             }
         }
 
         URL selectionCornerWaterUrl = this.getClass().getClassLoader().getResource("selection-corner-underwater.png");
-        if(selectionCornerWaterUrl == null)
-        {
-            status.log("Failed to load selection-corner-underwater.png from JAR", Status.Severity.ERROR);
-        }
-        else
-        {
-            try
-            {
+        if(selectionCornerWaterUrl == null) {
+            status.log("Failed to load selection-corner-underwater.png from classpath", Status.Severity.WARNING);
+        } else {
+            try {
                 selectionCornerWater = ImageIO.read(selectionCornerWaterUrl);
-            } catch (IOException e)
-            {
-                status.log("Failed to load selection-corner-underwater.png: " + e.getMessage());
-                operable = false;
-                e.printStackTrace();
-                return;
+            } catch (IOException e) {
+                status.log("Failed to read selection-corner-underwater.png: " + e.getMessage(), Status.Severity.WARNING);
             }
         }
 
+
+        if(!operable) {
+            status.log("Initialization aborted due to missing critical resources.", Status.Severity.ERROR);
+            return;
+        }
 
         status.log("Done initializing");
         status.setStatus("Waiting to start");
@@ -207,12 +199,24 @@ public class BilgeBot
 
         boolean foundPuzzle = false;
         Point puzzleCoords = null;
+        int attempts = 0;
+        long firstAttemptTime = System.currentTimeMillis();
         while (!foundPuzzle)
         {
-            BufferedImage screenCapture = robot.createScreenCapture(exWinMan.getWindowBounds());
+            Rectangle bounds = exWinMan.getWindowBounds();
+            BufferedImage screenCapture = robot.createScreenCapture(bounds);
 
-            ImageSearch imageSearch = new ImageSearch(screenCapture, puzzleCorner);
-            puzzleCoords = imageSearch.search();
+            ImageSearch exactSearch = new ImageSearch(screenCapture, puzzleCorner);
+            puzzleCoords = exactSearch.search();
+
+            if(puzzleCoords == null && attempts >= 3) {
+                // try fuzzy search with tolerance
+                ImageSearchFuzzy fuzzy = new ImageSearchFuzzy(screenCapture, puzzleCorner);
+                puzzleCoords = fuzzy.search(25, 0.08); // allow 8% mismatches at tolerance 25
+                if(puzzleCoords != null) {
+                    status.log("Puzzle corner found using fuzzy match (tolerance mode)");
+                }
+            }
 
             if(puzzleCoords != null)
             {
@@ -220,19 +224,18 @@ public class BilgeBot
             }
             else
             {
-                try
-                {
-                    Thread.sleep(1000);
-                } catch (InterruptedException e)
-                {
+                attempts++;
+                if(attempts == 3) {
+                    status.log("Exact match failed after 3 attempts; trying fuzzy image matching...");
                 }
-                if(!isRunning)
-                {
-                    return;
+                if(attempts % 10 == 0) {
+                    status.log("Still searching for bilge puzzle (" + attempts + " attempts, " + (System.currentTimeMillis()-firstAttemptTime)/1000 + "s elapsed)");
                 }
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+                if(!isRunning) { return; }
             }
         }
-        status.log("Bilge puzzle found");
+        status.log("Bilge puzzle found at (" + puzzleCoords.x + ", " + puzzleCoords.y + ") after " + attempts + " attempts");
 
         overlayFrame = new OverlayFrame(puzzleCoords.x, puzzleCoords.y, exWinMan);
         overlayFrame.setLocation(statusFrame.getX(), statusFrame.getY() + statusFrame.getHeight());
@@ -394,5 +397,26 @@ public class BilgeBot
     public Status getStatus()
     {
         return status;
+    }
+
+    /**
+     * When a required resource is missing, list local rsc/ directory to aid debugging.
+     */
+    private void listLocalRscDirectory() {
+        try {
+            File rscDir = new File("rsc");
+            if(!rscDir.exists()) {
+                status.log("rsc directory not found in working directory: " + new File(".").getAbsolutePath(), Status.Severity.INFO);
+                return;
+            }
+            File[] files = rscDir.listFiles();
+            if(files == null || files.length == 0) {
+                status.log("rsc directory is empty: " + rscDir.getAbsolutePath(), Status.Severity.INFO);
+                return;
+            }
+            StringBuilder sb = new StringBuilder("rsc contains: ");
+            for(File f : files) { sb.append(f.getName()).append(' '); }
+            status.log(sb.toString(), Status.Severity.INFO);
+        } catch (Exception ignored) { }
     }
 }

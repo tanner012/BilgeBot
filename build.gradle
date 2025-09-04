@@ -1,0 +1,34 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+group = 'com.knox'
+version = '1.0.0'
+
+repositories { mavenCentral() }
+
+dependencies {
+  implementation 'net.java.dev.jna:jna:5.13.0'
+  implementation 'net.java.dev.jna:jna-platform:5.13.0'
+}
+
+java {
+  sourceSets {
+    main {
+      java { srcDirs = ['src'] }
+      resources { srcDirs = ['rsc'] }
+    }
+  }
+}
+
+application {
+  mainClass = 'com.knox.bilgebot.Main'
+}
+
+// Default resource processing already handles rsc/. Just add the manifest.
+tasks.jar {
+  manifest {
+    attributes 'Main-Class': 'com.knox.bilgebot.Main'
+  }
+}

@@ -1,47 +1,37 @@
 package com.knox.bilgebot;
 
-/**
- * Created by Jacob on 7/12/2015.
- */
 public class TickThread extends Thread
 {
-    private BilgeBot bilgeBot;
-    private boolean shouldRun;
+    private final BilgeBot bot;
+    private volatile boolean running = true;
 
-    public TickThread(BilgeBot bilgeBot)
+    public TickThread(BilgeBot bot)
     {
         super("Bot Tick Thread");
-        this.setDaemon(true);
-        this.bilgeBot = bilgeBot;
-        shouldRun = true;
+        this.bot = bot;
+        setDaemon(true);
+    }
+
+    public void shutdown()
+    {
+        running = false;
+        interrupt();
     }
 
     @Override
     public void run()
     {
-        while (shouldRun)
+        try
         {
-            try
+            while (running && !isInterrupted())
             {
-                sleep(100);
-            } catch (InterruptedException e)
-            {
-                //do nothing
-            }
-            long initTickTime = System.currentTimeMillis();
-            bilgeBot.tick();
-            long tickTime = System.currentTimeMillis() - initTickTime;
-            if (tickTime > 200)
-            {
-                System.out.println("Tick time: " + (System.currentTimeMillis() - initTickTime));
+                bot.tick();
             }
         }
-
-        bilgeBot.getStatus().log("Tick thread shutting down");
-    }
-
-    public void shutdown()
-    {
-        shouldRun = false;
+        catch (Throwable t)
+        {
+            t.printStackTrace();
+            // Optional: signal UI that the thread crashed, or attempt restart.
+        }
     }
 }

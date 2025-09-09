@@ -1,14 +1,9 @@
 package com.knox.bilgebot.piece;
 
-import java.awt.*;
+import java.awt.Color;
 
-/**
- * Created by Jacob on 7/12/2015.
- */
-public class ShellPiece extends StandardPiece
-{
-    public ShellPiece()
-    {
-        super(new Color(136, 226, 197), new Color(54, 135, 176));
-    }
+public class ShellPiece extends StandardPiece {
+    private static final Color ABOVE = new Color(70,147,143);
+    private static final Color UNDER = new Color(23,99,154);
+    public ShellPiece() { super(ABOVE, UNDER); }
 }

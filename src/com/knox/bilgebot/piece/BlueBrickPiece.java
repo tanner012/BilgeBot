@@ -1,14 +1,9 @@
 package com.knox.bilgebot.piece;
 
-import java.awt.*;
+import java.awt.Color;
 
-/**
- * Created by Jacob on 7/12/2015.
- */
-public class BlueBrickPiece extends StandardPiece
-{
-    public BlueBrickPiece()
-    {
-        super(new Color(20, 76, 212), new Color(8, 75, 182));
-    }
+public class BlueBrickPiece extends StandardPiece {
+    private static final Color ABOVE = new Color(24,115,203);
+    private static final Color UNDER = new Color(13,91,178);
+    public BlueBrickPiece() { super(ABOVE, UNDER); }
 }

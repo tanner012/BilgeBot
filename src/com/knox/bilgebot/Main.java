@@ -19,8 +19,6 @@ public class Main
             e.printStackTrace();
         }
 
-        BilgeBot bilgeBot = new BilgeBot();
-
 
 /*        Piece[][] board = {
                 {new BlueBrickPiece(), new TealMarblePiece(), new ShellPiece(), new PentagonPiece(), new CyanMarblePiece(), new CyanBrickPiece()},

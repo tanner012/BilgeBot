@@ -94,4 +94,22 @@ public class ExternalWindowManager
         int GetWindowTextA(HWND hWnd, byte[] lpString, int size);
     }
 
+
+public void debugSaveWindowSnapshot() {
+    try {
+        Rectangle r = getWindowBounds();
+        Robot robot = new Robot();
+        java.awt.image.BufferedImage img = robot.createScreenCapture(r);
+
+        java.io.File dir = new java.io.File("debug");
+        dir.mkdirs();
+        String name = String.format("window_%d_%d_%dx%d.png", r.x, r.y, r.width, r.height);
+        javax.imageio.ImageIO.write(img, "png", new java.io.File(dir, name));
+        System.out.println("Saved " + name);
+    } catch (Exception e) {
+        e.printStackTrace();
+    }
+}
+
+
 }

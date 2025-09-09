@@ -9,7 +9,6 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +20,19 @@ public class BilgeBot
 {
     private static final boolean SKIP_IF_UNKNOWN_PIECE = true;
     private static final int PIECE_LENGTH = 45;
+
+    // Anti-repeat & settle tuning
+    private static final int HISTORY_SIZE = 4;
+    private final List<Point> swapHistory = new ArrayList<>();
+    private final List<Integer> sigHistory = new ArrayList<>();
+    private Point lastSwapCell = null;
+    private int lastPiecesSig = 0; // signature of Piece[][]
+    private static final long POST_SWAP_COOLDOWN_MS = 2200; // allow animation to complete
+
+    // After dispatching a swap, wait for the recognized grid to change
+    private boolean awaitingResolution = false;
+    private long awaitStartMs = 0L;
+    private static final long AWAIT_MAX_MS = 5000; // don't wait forever
 
     private Status status;
 
@@ -46,7 +58,7 @@ public class BilgeBot
     private MouseMoveThread mouseMoveThread = new MouseMoveThread();
 
     private boolean autoMode;
-    private int depth;
+    private int depth = 3;
     private int numThreads;
 
     /**
@@ -122,7 +134,6 @@ public class BilgeBot
             }
         }
 
-
         if(!operable) {
             status.log("Initialization aborted due to missing critical resources.", Status.Severity.ERROR);
             return;
@@ -130,8 +141,6 @@ public class BilgeBot
 
         status.log("Done initializing");
         status.setStatus("Waiting to start");
-
-
     }
 
     /**
@@ -258,8 +267,6 @@ public class BilgeBot
             mouseMoveThread = new MouseMoveThread();
             mouseMoveThread.start();
         }
-
-
     }
 
     /**
@@ -274,111 +281,193 @@ public class BilgeBot
 
         int adjustedX = exWinMan.getWindowBounds().x + puzzlePosition.x;
         int adjustedY = exWinMan.getWindowBounds().y + puzzlePosition.y;
+        Rectangle boardRect = new Rectangle(adjustedX, adjustedY, 285, 555);
 
-        BufferedImage puzzleCapture = robot.createScreenCapture(new Rectangle(adjustedX, adjustedY, 285, 555));
-        ImageSearch imageSearch = new ImageSearch(puzzleCapture, selectionCorner);
-        Point selectionPos = imageSearch.search();
-        if(selectionPos == null)
-        {
-            imageSearch = new ImageSearch(puzzleCapture, selectionCornerWater);
-            selectionPos = imageSearch.search();
+        // After every swap and clear, always re-evaluate the board and add debug output
+        while (true) {
+            // If we recently swapped, give the animation time, then wait for visual stability.
+            if (System.currentTimeMillis() - lastSwapTime < POST_SWAP_COOLDOWN_MS) {
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
+                PieceSearch.waitUntilStable(() -> robot.createScreenCapture(boardRect), 4, 5000, 120);
+                try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+            }
+
+            BufferedImage puzzleCapture = robot.createScreenCapture(boardRect);
+
+            ImageSearch imageSearch = new ImageSearch(puzzleCapture, selectionCorner);
+            Point selectionPos = imageSearch.search();
             if(selectionPos == null)
             {
-                //do nothing- the selector isn't that important anyways
-            }
-        }
-
-        PieceSearch pieceSearch = new PieceSearch(puzzleCapture);
-        Piece[][] pieces = pieceSearch.searchPieces();
-        //pieceSearch.retrieveColors();
-
-        overlayFrame.setPuzzlePieces(pieces);
-        overlayFrame.setSelectorPosition(selectionPos);
-        overlayFrame.setImage(puzzleCapture);
-
-        if(isAnyNull(pieces)) //Prevents the bot from making moves while the board isn't settled
-        {
-            status.setStatus("Waiting for board to clear");
-            return;
-        }
-
-        /*if(!autoMode)
-        {
-            if(prevBoard == null)
-            {
-                prevBoard = new Piece[pieces.length][pieces[0].length];
-                copy2dArray(pieces, prevBoard);
+                imageSearch = new ImageSearch(puzzleCapture, selectionCornerWater);
+                selectionPos = imageSearch.search();
             }
 
+            PieceSearch pieceSearch = new PieceSearch(puzzleCapture);
+            Piece[][] pieces = pieceSearch.searchPieces();
 
-        }*/
+            overlayFrame.setPuzzlePieces(pieces);
+            overlayFrame.setSelectorPosition(selectionPos);
+            overlayFrame.setImage(puzzleCapture);
 
-        //Automode swapping
-        if(autoMode && System.currentTimeMillis() - lastSwapTime > 250 && ! mouseMoveThread.hasMove())
-        {
-
-            if (swapQueue.isEmpty()) //Finds a move if one is needed
+            // Only block if cells are truly unread (null). NullPiece is allowed.
+            if(isAnyUnknown(pieces))
             {
-                overlayFrame.setSolution(null);
-                System.out.println("Searching for new swaps...");
-                status.setStatus("Searching for new swaps");
-                SolutionSearch solutionSearch = new SolutionSearch(pieces, 0, 0, 72);
-                swapQueue = solutionSearch.searchDepthThreads(numThreads, depth);
-                String swapString = "";
-                for (Swap swap : swapQueue)
-                {
-                    swapString += "=> ";
-                    swapString += swap;
-                    swapString += " ";
+                status.setStatus("Waiting for board to clear");
+                return;
+            }
+
+            // ==== Pending resolution gate: don't act again until the recognized grid changes ====
+            int currentPiecesSig = piecesSignature(pieces);
+            if (awaitingResolution) {
+                // If nothing changed yet and we're still within a reasonable time window, hold
+                if (currentPiecesSig == lastPiecesSig && (System.currentTimeMillis() - awaitStartMs) < AWAIT_MAX_MS) {
+                    // keep waiting for animation/resolution
+                    return;
                 }
-                System.out.println(swapString);
-                pieceSearch = new PieceSearch(robot.createScreenCapture(new Rectangle(adjustedX, adjustedY, 285, 555)));
-                pieces = pieceSearch.searchPieces(); //Research since the board could have changed while processing
+                // Either changed (good) or timed out (fail safe): clear waiting state
+                awaitingResolution = false;
             }
 
-            if(swapQueue.get(0).getXPos() == -1)
+            // Automode swapping
+            if(autoMode && System.currentTimeMillis() - lastSwapTime > 450 && !mouseMoveThread.hasMove())
             {
-                swapQueue.remove(0);
-            }
-            else if(!isAnyNull(pieces))
-            {
-                Swap swap = swapQueue.remove(0);
-                System.out.println("Executing swap: " + swap);
-                status.setStatus("Performing swap: " + swap.toString());
-                mouseMoveThread.setDestination((int) (adjustedX + 7 + swap.getXPos() * PIECE_LENGTH + PIECE_LENGTH * Math.random() + PIECE_LENGTH / 2),
-                        (int) (adjustedY + 7 + swap.getYPos() * PIECE_LENGTH + PIECE_LENGTH * Math.random()));
+                if (swapQueue == null || swapQueue.isEmpty()) //Find a move
+                {
+                    overlayFrame.setSolution(null);
+                    System.out.println("Searching for new swaps...");
+                    status.setStatus("Searching for new swaps");
 
-                lastSwapTime = System.currentTimeMillis();
+                    // Debug: print current board signature before searching for new swaps
+                    System.out.println("[DEBUG] Board signature before search: " + piecesSignature(pieces));
+                    SolutionSearch solutionSearch = new SolutionSearch(pieces, 0, 0, 72);
+                    swapQueue = solutionSearch.searchDepthThreads(numThreads, depth);
 
-                overlayFrame.setSolution(new Point(swap.getXPos(), swap.getYPos()));
+                    if (swapQueue == null || swapQueue.isEmpty()) {
+                        System.out.println("No swaps found (empty queue). Rescanning next tick.");
+                        // Debug output: print the current board state
+                        System.out.println("[DEBUG] No combos/swaps found. Current board:");
+                        SolutionSearch.printBoard(pieces);
+                        return;
+                    }
+
+                    // Log swaps safely
+                    StringBuilder sb = new StringBuilder();
+                    for (Swap swap : swapQueue)
+                    {
+                        sb.append("=> ").append(swap).append(' ');
+                    }
+                    System.out.println(sb.toString());
+
+                    // Re-capture and re-classify in case the board changed while searching
+                    pieceSearch = new PieceSearch(robot.createScreenCapture(boardRect));
+                    pieces = pieceSearch.searchPieces();
+                    currentPiecesSig = piecesSignature(pieces);
+                }
+
+                if(!swapQueue.isEmpty() && swapQueue.get(0).getXPos() == -1)
+                {
+                    swapQueue.remove(0);
+                }
+                else if(!isAnyUnknown(pieces) && !swapQueue.isEmpty())
+                {
+                    // Anti-repeat & anti-oscillation: don't hit same cell again if the logic-level grid didn't change, or if we're oscillating
+                    Swap candidate = swapQueue.get(0);
+                    Point candidateCell = new Point(candidate.getXPos(), candidate.getYPos());
+
+                    boolean isRepeat = lastSwapCell != null && candidateCell.equals(lastSwapCell) && currentPiecesSig == lastPiecesSig;
+
+                    // Oscillation detection: check if this swap/cell and board sig occurred recently
+                    boolean isOscillation = false;
+                    for (int i = 0; i < sigHistory.size(); i++) {
+                        if (sigHistory.get(i) == currentPiecesSig && swapHistory.get(i).equals(candidateCell)) {
+                            isOscillation = true;
+                            break;
+                        }
+                    }
+                    if (isRepeat || isOscillation) {
+                        System.out.println("[DEBUG] Oscillation or repeat detected, penalizing and forcing replan.");
+                        // Penalize this swap for this board state
+                        com.knox.bilgebot.SolutionSearch.addRepeatPenalty(currentPiecesSig, candidateCell);
+                        swapQueue.clear(); // force replan next tick
+                        return;
+                    }
+
+                    Swap swap = swapQueue.remove(0);
+                    System.out.println("Executing swap: " + swap);
+                    status.setStatus("Performing swap: " + swap.toString());
+                    // Debug: print board signature after swap is executed (before awaiting resolution)
+                    System.out.println("[DEBUG] Board signature after swap: " + piecesSignature(pieces));
+
+                    mouseMoveThread.setDestination(
+                            (int) (adjustedX + 7 + swap.getXPos() * PIECE_LENGTH + PIECE_LENGTH * Math.random() + PIECE_LENGTH / 2),
+                            (int) (adjustedY + 7 + swap.getYPos() * PIECE_LENGTH + PIECE_LENGTH * Math.random())
+                    );
+
+                    lastSwapTime = System.currentTimeMillis();
+                    lastSwapCell = new Point(swap.getXPos(), swap.getYPos());
+                    lastPiecesSig = currentPiecesSig;
+
+                    // Update oscillation history
+                    swapHistory.add(new Point(lastSwapCell));
+                    sigHistory.add(lastPiecesSig);
+                    if (swapHistory.size() > HISTORY_SIZE) {
+                        swapHistory.remove(0);
+                        sigHistory.remove(0);
+                    }
+
+                    // Enter awaiting state until the recognized grid changes
+                    awaitingResolution = true;
+                    awaitStartMs = System.currentTimeMillis();
+
+                    // Draw overlay and force replanning next tick (so we don't follow a stale queue)
+                    overlayFrame.setSolution(new Point(swap.getXPos(), swap.getYPos()));
+                    swapQueue.clear();
+
+                    // After swap, re-evaluate the board for more combos
+                    // Loop will continue and re-capture the board
+                    continue;
+                }
             }
+            // If we reach here, no more swaps are available
+            break;
         }
+        // If not in autoMode or no more swaps, exit
+    // End of tick()
+    // End of tick()
     }
 
-
     /**
-     * Tells if the board has an unknown piece
-     * @param objects the board
-     * @return is any of the board null (unknown)
+     * Only block when a cell is truly unread (null).
+     * Do NOT block on NullPiece; those are legitimate sentinel cells.
      */
-    private static boolean isAnyNull(Object[][] objects)
+    private static boolean isAnyUnknown(Piece[][] board)
     {
-        if(SKIP_IF_UNKNOWN_PIECE)
+        if (!SKIP_IF_UNKNOWN_PIECE) return false;
+        for (int i = 0; i < board.length; i++)
         {
-
-            for (int i = 0; i < objects.length; i++)
+            for (int j = 0; j < board[0].length; j++)
             {
-                for (int j = 0; j < objects[0].length; j++)
-                {
-                    if(objects[i][j] == null)
-                    {
-                        return true;
-                    }
-                }
+                if (board[i][j] == null) return true;
             }
         }
-
         return false;
+    }
+
+    /**
+     * Deterministic signature of the recognized board. Uses class identity of pieces,
+     * which is stable across frames and ignores animation/overlay noise.
+     */
+    private static int piecesSignature(Piece[][] grid) {
+        int h = 146959810; // offset (FNV-ish)
+        for (int y = 0; y < grid.length; y++) {
+            for (int x = 0; x < grid[0].length; x++) {
+                Piece p = grid[y][x];
+                int code = (p == null) ? 0 : p.getClass().getName().hashCode();
+                h ^= code;
+                h *= 16777619;
+            }
+        }
+        return h;
     }
 
     /**

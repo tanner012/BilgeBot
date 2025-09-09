@@ -1,14 +1,9 @@
 package com.knox.bilgebot.piece;
 
-import java.awt.*;
+import java.awt.Color;
 
-/**
- * Created by Jacob on 7/12/2015.
- */
-public class CyanMarblePiece extends StandardPiece
-{
-    public CyanMarblePiece()
-    {
-        super(new Color(4, 124, 199), new Color(2, 95, 177));
-    }
+public class CyanMarblePiece extends StandardPiece {
+    private static final Color ABOVE = new Color(35,177,221);
+    private static final Color UNDER = new Color(24,128,189);
+    public CyanMarblePiece() { super(ABOVE, UNDER); }
 }

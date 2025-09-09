@@ -1,30 +1,28 @@
 package com.knox.bilgebot.piece;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
-/**
- * Created by Jacob on 7/12/2015.
- */
-public abstract class StandardPiece extends Piece
-{
-    public static ArrayList<StandardPiece> pieces = populatePieces();
+/** Standard match-making tiles (normals). */
+public abstract class StandardPiece extends Piece {
 
-    public StandardPiece(Color centerColor, Color centerColorWater)
-    {
+    public static final List<StandardPiece> pieces =
+            Collections.unmodifiableList(populatePieces());
+
+    protected StandardPiece(Color centerColor, Color centerColorWater) {
         super(centerColor, centerColorWater);
     }
 
-    protected static ArrayList<StandardPiece> populatePieces()
-    {
-        ArrayList<StandardPiece> pieces = new ArrayList<>();
-        pieces.add(new BlueBrickPiece());
-        pieces.add(new CyanMarblePiece());
-        pieces.add(new ShellPiece());
-        pieces.add(new TealMarblePiece());
-        pieces.add(new WaveBrickPiece());
-        pieces.add(new CyanBrickPiece());
-        pieces.add(new PentagonPiece());
-        return pieces;
+    private static List<StandardPiece> populatePieces() {
+        ArrayList<StandardPiece> list = new ArrayList<>();
+        list.add(new BlueBrickPiece());
+        list.add(new CyanMarblePiece());
+        list.add(new ShellPiece());
+        list.add(new TealMarblePiece());
+        list.add(new WaveBrickPiece());
+        // (add CyanBrickPiece / PentagonPiece later when you’ve sampled them)
+        return list;
     }
 }
